@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Bảng điện tử giơ tay</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Nhúng Socket.IO client từ CDN -->
+    <script src="https://cdn.socket.io/4.8.3/socket.io.min.js"></script> <!--[4] -->
+    <style>
+        body { margin:0; font-family:Arial,sans-serif; background: linear-gradient(135deg,#0077b6,#00b4d8); color:white; text-align:center;}
+        h1 { background: rgba(0,0,0,0.2); padding:15px; margin:0;}
+        .container { margin-top: 30px; }
+        .card { margin: 10px auto; padding: 12px; border-radius: 12px; font-size: 20px; width: 80%; max-width: 400px; transition: 0.2s; }
+        .gold { background: gold; color: black; }
+        .silver { background: silver; color: black; }
+        .bronze { background: #e59866; color: black; }
+        .normal { background: rgba(255,255,255,0.2); }
+        .time { font-size: 14px; opacity: 0.8; margin-top: 4px; }
+        .blink { animation: glow 1.5s ease-in-out infinite; }
+        @keyframes glow { 0% {box-shadow:0 0 10px rgba(255,255,255,0.3);} 50% {box-shadow:0 0 20px rgba(255,255,255,0.8);} 100% {box-shadow:0 0 10px rgba(255,255,255,0.3);} }
+        .buttons { margin-top: 30px; }
+        .buttons button { margin: 6px; padding: 8px 14px; background: #023e8a; color: white; border:none; border-radius:6px; cursor:pointer; font-size:14px; }
+        .buttons button:disabled { opacity:0.4; cursor:not-allowed; }
+        .reset { background: #d00000 !important; }
+        .status { position: fixed; top: 5px; right: 10px; background: rgba(0,0,0,0.25); padding: 4px 8px; border-radius:6px; font-size:13px; }
+        .notice { margin-top: 10px; font-size: 14px; color: #fff7b2; }
+        /* Sticker trang trí */
+        .sticker { position: fixed; font-size: 36px; opacity:0.6; pointer-events:none; animation: float 3s ease-in-out infinite; }
+        .top-left { top: 15px; left: 15px; }
+        .top-right { top: 15px; right: 15px; }
+        .bottom-left { bottom: 15px; left: 15px; }
+        .bottom-right { bottom: 15px; right: 15px; }
+        @keyframes float { 0%,100% {transform:translateY(0);} 50% {transform:translateY(-8px);} }
+    </style>
+</head>
+<body>
+    <!-- Sticker trang trí -->
+    <div class="sticker top-left">✨</div>
+    <div class="sticker top-right">🎯</div>
+    <div class="sticker bottom-left">🎉</div>
+    <div class="sticker bottom-right">🚀</div>
+
+    <div class="status" id="status">Socket: connecting…</div>
+    <h1>🏆 BẢNG ĐIỆN TỬ GIƠ TAY (REALTIME)</h1>
+
+    <div class="container" id="list"></div>
+    <div class="notice" id="notice" style="display:none;"></div>
+
+    <div class="buttons" id="btns">
+        <button onclick="press('Lan')">Lan</button>
+        <button onclick="press('Minh')">Minh</button>
+        <button onclick="press('An')">An</button>
+        <br>
+        <button onclick="press('Phúc')">Phúc</button>
+        <button onclick="press('Cừ')">Cừ</button>
+        <br><br>
+        <button onclick="resetList()" class="reset">🔄 Reset</button>
+    </div>
+
+    <script>
+        // Kết nối Socket.IO
+        const socket = io();  // khi script được nhúng từ CDN[4]
+        const statusEl = document.getElementById('status');
+        const listEl = document.getElementById("list");
+        const noticeEl = document.getElementById("notice");
+        const btnsDiv = document.getElementById("btns");
+        let firstPressSound = new Audio("https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg");
+        firstPressSound.volume = 0.7;
+
+        // Xử lý sự kiện kết nối/disconnect
+        socket.on('connect', () => {
+            statusEl.textContent = 'Socket: connected';
+            statusEl.style.background = 'rgba(0,128,0,0.25)';
+        });
+        socket.on('disconnect', () => {
+            statusEl.textContent = 'Socket: disconnected';
+            statusEl.style.background = 'rgba(128,0,0,0.25)';
+        });
+
+        // Nhận dữ liệu cập nhật từ server
+        socket.on("update", function(data) {
+            noticeEl.style.display = 'none';
+            listEl.innerHTML = "";
+            if (data.length === 1) {
+                // Phát âm thanh chỉ khi có người đầu tiên (length=1) để tránh lặp lại
+                try { firstPressSound.play(); } catch(e) {}
+            }
+            data.forEach((user, index) => {
+                const div = document.createElement("div");
+                div.classList.add("card");
+                let icon = "";
+                if (index === 0) {
+                    div.classList.add("gold", "blink");
+                    icon = "🥇";
+                } else if (index === 1) {
+                    div.classList.add("silver");
+                    icon = "🥈";
+                } else if (index === 2) {
+                    div.classList.add("bronze");
+                    icon = "🥉";
+                } else {
+                    div.classList.add("normal");
+                    icon = "⭐";
+                }
+                div.innerHTML = `${icon} ${user.name}<div class="time">${user.time}</div>`;
+                listEl.appendChild(div);
+            });
+        });
+
+        // Bật/tắt nút để tránh bấm liên tục
+        function setButtonsEnabled(enabled) {
+            btnsDiv.querySelectorAll("button").forEach(b => {
+                if (!b.classList.contains('reset')) {
+                    b.disabled = !enabled;
+                }
+            });
+        }
+
+        // Gửi yêu cầu GET đến server (có cache-buster & xử lý response)
+        function press(name) {
+            setButtonsEnabled(false);
+            fetch(`/press?name=${encodeURIComponent(name)}&t=${Date.now()}`)
+            .then(resp => resp.text())
+            .then(text => {
+                if (text.toLowerCase().includes("locked")) {
+                    noticeEl.textContent = "Đã có người trả lời (đã khóa). Nhấn Reset để chơi lại.";
+                    noticeEl.style.display = 'block';
+                    setButtonsEnabled(false);
+                } else {
+                    setButtonsEnabled(true);
+                }
+            })
+            .catch(err => {
+                console.error("Kết nối server lỗi:", err);
+                noticeEl.textContent = "Lỗi kết nối server. Kiểm tra IP và mạng.";
+                noticeEl.style.display = 'block';
+                setButtonsEnabled(true);
+            });
+        }
+
+        // Reset lại danh sách
+        function resetList() {
+            fetch("/reset?t=" + Date.now())
+            .then(r => r.text())
+            .then(_ => {
+                setButtonsEnabled(true);
+                noticeEl.style.display = 'none';
+            })
+            .catch(err => {
+                console.error("Reset lỗi:", err);
+            });
+        }
+    </script>
+</body>
+</html>
